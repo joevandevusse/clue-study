@@ -7,11 +7,11 @@ import Timer from './Timer';
 import './StudyMode.css';
 
 const TIMER_SECONDS       = 15;
-const FINAL_JEOPARDY_SECONDS = 30;
+const FINAL_JEOPARDY_SECONDS = 40; // ~10 s for the host to read + the show's 30 s
 const REFETCH_THRESHOLD   = 5; // fetch more clues when queue falls below this
 
 function timerFor(clue: ClueDto): number {
-  return clue.round === 'Final Jeopardy!' ? FINAL_JEOPARDY_SECONDS : TIMER_SECONDS;
+  return clue.round === 'FJ' ? FINAL_JEOPARDY_SECONDS : TIMER_SECONDS;
 }
 
 interface Props {
