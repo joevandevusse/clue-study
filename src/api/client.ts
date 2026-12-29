@@ -17,11 +17,18 @@ export async function fetchClues(topic: string, fromDate?: string | null): Promi
   return res.json();
 }
 
-export async function recordStat(canonicalTopic: string, passed: boolean): Promise<void> {
+export async function recordStat(clue: ClueDto, passed: boolean, responseMs: number): Promise<void> {
   await fetch(`${BASE}/api/stats`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ canonicalTopic, passed }),
+    body: JSON.stringify({
+      canonicalTopic: clue.canonicalTopic,
+      passed,
+      clueId: clue.id,
+      jeopardyCategory: clue.category,
+      responseMs,
+      source: 'web',
+    }),
   });
 }
 

@@ -1,4 +1,5 @@
 export interface ClueDto {
+  id: string;
   question: string;
   answer: string;
   clueValue: string;

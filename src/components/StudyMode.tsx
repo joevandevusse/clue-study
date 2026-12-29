@@ -24,6 +24,7 @@ export default function StudyMode({ topic, fromDate, onExit }: Props) {
   const [queue, setQueue]       = useState<ClueDto[]>([]);
   const [current, setCurrent]   = useState<ClueDto | null>(null);
   const [revealed, setRevealed] = useState(false);
+  const [timedOut, setTimedOut] = useState(false); // ran out of time: already counted as a miss
   const [seconds, setSeconds]   = useState(TIMER_SECONDS);
   const [streak, setStreak]     = useState({ pass: 0, fail: 0 });
   const [loading, setLoading]   = useState(true);
@@ -34,6 +35,14 @@ export default function StudyMode({ topic, fromDate, onExit }: Props) {
 
   const timerRef  = useRef<ReturnType<typeof setInterval> | null>(null);
   const autoFired = useRef(false); // prevents double-recording on auto-fail
+
+  // Time the current clue has been on screen, not counting pauses
+  const activeMs     = useRef(0);
+  const runningSince = useRef<number | null>(null);
+
+  const responseMs = useCallback(() => Math.round(
+    activeMs.current + (runningSince.current === null ? 0 : performance.now() - runningSince.current)
+  ), []);
 
   // ── Load clues ────────────────────────────────────────────────────────
 
@@ -58,10 +67,12 @@ export default function StudyMode({ topic, fromDate, onExit }: Props) {
     setCurrent(next ?? null);
     setQueue(rest);
     setRevealed(false);
+    setTimedOut(false);
     setNoFlipTransition(true);
     setSeconds(next ? timerFor(next) : TIMER_SECONDS);
     setPaused(false);
     autoFired.current = false;
+    activeMs.current = 0;
 
     if (rest.length < REFETCH_THRESHOLD) {
       fetchClues(topic, fromDate).then((more) =>
@@ -82,14 +93,16 @@ export default function StudyMode({ topic, fromDate, onExit }: Props) {
   useEffect(() => {
     if (revealed || current === null || paused) return;
 
+    runningSince.current = performance.now();
     timerRef.current = setInterval(() => {
       setSeconds((s) => {
         if (s <= 1) {
           clearInterval(timerRef.current!);
           if (!autoFired.current) {
             autoFired.current = true;
-            if (trackStats) recordStat(current.canonicalTopic, false);
+            if (trackStats) recordStat(current, false, responseMs());
             setStreak((st) => ({ ...st, fail: st.fail + 1 }));
+            setTimedOut(true);
             setRevealed(true);
           }
           return 0;
@@ -98,8 +111,12 @@ export default function StudyMode({ topic, fromDate, onExit }: Props) {
       });
     }, 1000);
 
-    return () => clearInterval(timerRef.current!);
-  }, [current, revealed, topic, trackStats, paused]);
+    return () => {
+      clearInterval(timerRef.current!);
+      activeMs.current = responseMs();
+      runningSince.current = null;
+    };
+  }, [current, revealed, topic, trackStats, paused, responseMs]);
 
   // Clear the no-transition flag after one frame so future reveals still animate
   useEffect(() => {
@@ -116,7 +133,7 @@ export default function StudyMode({ topic, fromDate, onExit }: Props) {
   }
 
   function handleGrade(passed: boolean) {
-    if (trackStats) recordStat(current!.canonicalTopic, passed);
+    if (current && trackStats) recordStat(current, passed, responseMs());
     setStreak((st) => ({
       pass: passed ? st.pass + 1 : st.pass,
       fail: passed ? st.fail : st.fail + 1,
@@ -139,7 +156,7 @@ export default function StudyMode({ topic, fromDate, onExit }: Props) {
     );
   }
 
-  if (!loading && current === null) {
+  if (current === null) {
     const label = topic === ALL_TOPICS ? 'All Topics' : topic;
     return (
       <div className="loading-msg" style={{ flexDirection: 'column', gap: '1rem' }}>
@@ -203,7 +220,16 @@ export default function StudyMode({ topic, fromDate, onExit }: Props) {
           noFlipTransition={noFlipTransition}
         />
 
-        {revealed && (
+        {revealed && timedOut && (
+          <div className="grade-buttons">
+            <span className="timeout-note">Time's up: counted as a miss</span>
+            <button className="btn-next" onClick={() => advance([...queue])}>
+              Next clue &nbsp;→
+            </button>
+          </div>
+        )}
+
+        {revealed && !timedOut && (
           <div className="grade-buttons">
             <button className="btn-fail" onClick={() => handleGrade(false)}>
               ✗ &nbsp;Miss
